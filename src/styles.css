@@ -47,7 +47,7 @@ p{margin:0 0 var(--s4)}
 
 /* announcement + header */
 .announce{background:var(--ink);color:#d8d4cc;font-size:var(--fs-xs);letter-spacing:.06em;text-align:center;padding:.55rem var(--gutter)}
-.header{position:sticky;top:0;z-index:40;background:rgba(246,244,239,.97);border-bottom:1px solid var(--line)}
+.header{position:sticky;top:env(safe-area-inset-top,0px);z-index:40;background:rgba(246,244,239,.97);border-bottom:1px solid var(--line)}
 .header-in{display:grid;grid-template-columns:auto 1fr auto;gap:var(--s5);align-items:center;height:68px}
 .logo{display:inline-flex;align-items:center;justify-self:start;min-height:44px}
 .logo svg{height:22px;width:auto}

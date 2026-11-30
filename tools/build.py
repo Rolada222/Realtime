@@ -73,6 +73,11 @@ class Site:
         self.base = a.base if a.base.endswith("/") else a.base + "/"
         self.site = a.site.rstrip("/")
         self.prod = a.prod
+        self.rel = a.relative
+        self.depth = 0
+        global OUT
+        if a.out:
+            OUT = os.path.abspath(a.out)
         cat = json.load(open(os.path.join(ROOT, "data", "catalog.json"), encoding="utf-8"))
         self.products = [p for p in cat["products"] if p.get("publish")]
         for i, p in enumerate(self.products):
@@ -99,8 +104,17 @@ class Site:
                 print(f"  live refresh failed for {p['slug']}: {e}")
 
     # ------------------------------------------------------------ urls
+    def at(self, path):
+        """Set the page being written (relative-link mode needs its folder depth)."""
+        self.depth = 0 if path.endswith(".html") else path.count("/")
+
     def u(self, path=""):
-        return self.base + path
+        if not self.rel:
+            return self.base + path
+        p, q = (path.split("?", 1) + [""])[:2]
+        if p == "" or p.endswith("/"):
+            p += "index.html"
+        return "../" * self.depth + p + ("?" + q if q else "")
 
     def abs(self, path=""):
         return self.site + "/" + path
@@ -253,6 +267,7 @@ class Site:
 
     # ------------------------------------------------------------ pages
     def home(self):
+        self.at("")
         P = self.by_slug
         hero = P["kademan-black-dual-time"]
         h_src, h_set = self.u("img/hero-960.webp"), f'{self.u("img/hero-640.webp")} 640w, {self.u("img/hero-960.webp")} 960w, {self.u("img/hero-1440.webp")} 1440w'
@@ -344,6 +359,7 @@ class Site:
         return "".join(f'<a class="guide-card" href="{self.u(h)}"><img src="{im}" alt="" width="480" height="600" loading="lazy"><div><h3>{t}</h3><p>{d}</p></div></a>' for h, t, d, im in g)
 
     def listing(self, path, title, h1, intro, preset, current, crumb):
+        self.at(path)
         counts = lambda f: sum(1 for p in self.products if f(p))
         brands = sorted({(p["brandKey"], p["brand"]) for p in self.products})
         def opt(name, val, label):
@@ -391,6 +407,7 @@ class Site:
         return all(p["gender"].count(v) if k == "g" else True for k, v in preset.items())
 
     def product(self, p):
+        self.at(f"watch/{p['slug']}/")
         n = len(p["imgs"])
         imgs = [{"m": self.img(p, k, 960), "ms": f"{self.img(p,k,480)} 480w, {self.img(p,k,960)} 960w", "f": self.img(p, k, "full")} for k in range(n)]
         thumbs = "".join(f'<button type="button" aria-label="ფოტო {k+1}" aria-current="{"true" if k == 0 else "false"}"><img src="{self.img(p,k,480)}" alt="" width="480" height="600" loading="lazy"></button>' for k in range(n))
@@ -467,6 +484,7 @@ class Site:
                   preload=(imgs[0]["m"], imgs[0]["ms"], "(max-width:720px) 100vw, 55vw"))
 
     def article(self, path, title, desc, h1, img, html_body, crumb):
+        self.at(path)
         body = f"""{self.crumbs(crumb)}
 <article class="wrap article">
  <p class="eyebrow">გზამკვლევი</p>
@@ -478,6 +496,7 @@ class Site:
         self.page(path, title, desc, body, page="article", current="guides", ld=ld)
 
     def guides(self):
+        self.at("guides/")
         P = self.by_slug
         self.page("guides/", "გზამკვლევი — როგორ ავირჩიოთ და მოვუაროთ საათს | REALTIME",
                   "მოკლე, პრაქტიკული სტატიები საათის არჩევასა და მოვლაზე: კვარცი თუ ავტომატური, წყალგამძლეობა, სამაჯურის მოვლა.",
@@ -517,6 +536,7 @@ class Site:
 <p class="mt6">კითხვა გაქვს? <a href="tel:{SITE['phone_intl']}" style="text-decoration:underline">{SITE['phone']}</a></p>""", c2)
 
     def delivery(self):
+        self.at("delivery/")
         body = f"""{self.crumbs([("მთავარი", ""), ("მიწოდება და გარანტია", "delivery/")])}
 <article class="wrap article">
  <h1>მიწოდება და გარანტია</h1>
@@ -532,6 +552,7 @@ class Site:
         self.page("delivery/", "მიწოდება და გარანტია | REALTIME", "მიწოდება მთელ საქართველოში და 12-თვიანი გარანტია REALTIME-ის ყველა საათზე.", body, page="info")
 
     def wishlist(self):
+        self.at("wishlist/")
         body = f"""{self.crumbs([("მთავარი", ""), ("სურვილების სია", "wishlist/")])}
 <div class="wrap" style="padding-bottom:4.5rem">
  <div class="page-head"><h1>სურვილების სია</h1><p>საათები, რომლებიც გულით მონიშნე. სია ამ მოწყობილობაზე ინახება.</p></div>
@@ -542,6 +563,7 @@ class Site:
         self.page("wishlist/", "სურვილების სია | REALTIME", "შენი მონიშნული საათები.", body, page="wishlist")
 
     def notfound(self):
+        self.at("404.html")
         body = f'<div class="wrap article" style="padding-top:4.5rem"><h1>გვერდი ვერ მოიძებნა</h1><p>შესაძლოა, ბმული შეიცვალა.</p><p><a class="btn" href="{self.u("shop/")}">ყველა საათი</a></p></div>'
         self.page("404.html", "გვერდი ვერ მოიძებნა | REALTIME", "გვერდი ვერ მოიძებნა.", body, page="404")
 
@@ -553,6 +575,9 @@ class Site:
                     fp = os.path.join(OUT, name)
                     shutil.rmtree(fp) if os.path.isdir(fp) else os.remove(fp)
         os.makedirs(os.path.join(OUT, "assets"), exist_ok=True)
+        src_img = os.path.join(ROOT, "docs", "img")
+        if os.path.abspath(OUT) != os.path.join(ROOT, "docs") and os.path.isdir(src_img):
+            shutil.copytree(src_img, os.path.join(OUT, "img"), dirs_exist_ok=True)
         for f in ("styles.css", "app.js"):
             shutil.copy(os.path.join(ROOT, "src", f), os.path.join(OUT, "assets", f))
         open(os.path.join(OUT, "favicon.svg"), "w").write(FAVICON)
@@ -586,4 +611,6 @@ if __name__ == "__main__":
     ap.add_argument("--site", default="https://rolada222.github.io/Realtime")
     ap.add_argument("--prod", action="store_true", help="allow search engines (only on the real domain)")
     ap.add_argument("--live", action="store_true", help="refresh price + stock from realtime.ge")
+    ap.add_argument("--relative", action="store_true", help="relative links + index.html (claude.ai artifact preview)")
+    ap.add_argument("--out", help="output folder (default docs/)")
     Site(ap.parse_args()).build()
