@@ -1,0 +1,35 @@
+{
+ "_note": "Shop campaigns, edited here then rebuilt (python3 tools/build.py --live). Only one campaign shows at a time: the first whose start..end window contains today. A crossed-out 'was' price shows ONLY when realtime.ge has the watch on sale (live refresh) AND 'sale_confirmed_by_owner' is true: most realtime.ge items are permanently 'on sale' about 20% under a regular price nobody charged, which would be a fake discount. Never type a discount here. 'show_every_days' = how long a visitor who closed the card is left alone. 'weekly' = watches that take turns as 'watch of the week' (changes every Monday by itself, no rebuild needed).",
+ "campaigns": [
+  {
+   "id": "newyear-2027",
+   "enabled": true,
+   "start": "2026-12-01",
+   "end": "2027-01-07",
+   "product": "t-goer-automatic-mechanical-watch",
+   "image": 0,
+   "eyebrow": "საახალწლო რჩეული",
+   "headline": "საჩუქარი, რომელსაც ყოველდღე ატარებენ.",
+   "text": "ავტომატური მექანიზმი ჩონჩხისებრ ციფერბლატზე — ბატარეის გარეშე, მაჯის მოძრაობით. მიწოდება მთელ საქართველოში და 12-თვიანი გარანტია.",
+   "cta": "საათის ნახვა",
+   "announce": "საახალწლო საჩუქრები · მიწოდება მთელ საქართველოში · 12-თვიანი გარანტია",
+   "delay_seconds": 5,
+   "show_every_days": 7,
+   "pages": [
+    "home",
+    "shop",
+    "product",
+    "guides",
+    "article"
+   ],
+   "sale_confirmed_by_owner": false
+  }
+ ],
+ "weekly": [
+  "kademan-silver-clasic",
+  "mini-focus-rose",
+  "t-goer-automatic-mechanical-watch",
+  "kademan-black-dual-time",
+  "kademan-black-gold"
+ ]
+}

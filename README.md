@@ -1,6 +1,6 @@
 # REALTIME — watch storefront (realtime.ge)
 
-Version 0.0.1 · built by **R.G.FORGE** (discord channel 1554904443055509504)
+Version 0.0.2 · built by **R.G.FORGE** (discord channel 1554904443055509504)
 
 A new Georgian-first storefront for REALTIME. It is a fast static site served by
 GitHub Pages. Buying still happens in the existing WooCommerce shop on realtime.ge:
@@ -13,6 +13,17 @@ stock and customer accounts are therefore untouched.
 - One page per watch: gallery with full-screen view, specs, delivery/warranty, a
   question-by-phone/email box, related watches, and a sticky buy bar on phones.
 - Wishlist (stored on the visitor's device), two buying guides, delivery & warranty page.
+- 0.0.2: studio card photos (the shop's own photo, background replaced, watch untouched; the
+  original photos stay in the gallery and the page says so), watch of the week (changes every
+  Monday by itself), style collections + style filter, gift finder (for whom + budget -> catalogue),
+  recently viewed, campaign card, page transitions and quiet scroll reveal (off with reduced motion).
+
+## Campaigns (`data/campaign.json`)
+One campaign card at a time: product, headline, text, button, dates, delay and how many days a
+visitor who saw it is left alone. Change the file and rebuild. No countdowns or invented stock.
+A crossed-out price appears only when realtime.ge has the watch on sale AND
+`sale_confirmed_by_owner` is true (most realtime.ge "regular" prices were never charged).
+`weekly` lists the watches that take turns as watch of the week.
 - SEO: unique titles/descriptions, canonical URLs, Product/Breadcrumb/Store structured
   data, sitemap. **The preview is `noindex`** so it never competes with realtime.ge.
 
@@ -24,6 +35,7 @@ size, water resistance) are shown as "ask us", not guessed. `publish: false` hid
 ## Build
 ```
 python3 tools/images.py        # needs Pillow: shop photos -> 4:5 WebP (watch never retouched)
+<venv>/python tools/studio.py  # needs rembg + Pillow: studio card photo per watch (one watch per run)
 python3 tools/build.py --live  # refresh price/stock from realtime.ge, write docs/
 ```
 Checks (need Playwright + Chromium):

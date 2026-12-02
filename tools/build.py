@@ -13,7 +13,7 @@ from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "docs")
-VERSION = "0.0.1"
+VERSION = "0.0.2"
 SHOP = "https://realtime.ge"
 
 SITE = {
@@ -36,6 +36,14 @@ FEAT = {
     "daydate24": "დღე, რიცხვი და 24-საათიანი მაჩვენებელი",
     "doubleclasp": "ორმაგი შესაკრავი",
 }
+STYLE = {"classic": "კლასიკა", "sport": "სპორტული", "dress": "ელეგანტური", "mechanical": "მექანიკური"}
+# lifestyle collections on the home page: (style, title, line) - lines describe only what the watches really have
+COLLECTIONS = [
+    ("classic", "კლასიკა", "ტყავის სამაჯური და მკაფიო ციფერბლატი — ოფისიდან საღამომდე."),
+    ("sport", "სპორტული ხასიათი", "ისრები და ციფრული ეკრანი, ღამის განათება."),
+    ("dress", "ელეგანტური", "დახვეწილი მეტალის სამაჯური და სადაფისფერი ციფერბლატი."),
+    ("mechanical", "ცოცხალი მექანიზმი", "ავტომატური საათი, რომელიც ბატარეას არ საჭიროებს."),
+]
 PRICE_BANDS = [("0-250", "250 ₾-მდე"), ("250-350", "250 – 350 ₾"), ("350-", "350 ₾ და მეტი")]
 
 # ---------------------------------------------------------------- icons
@@ -85,9 +93,15 @@ class Site:
             p["name"] = f'{p["brand"]} {p["model"]}'
             p["stock"] = True
             p["brandKey"] = re.sub(r"[^a-z0-9]+", "-", p["brand"].lower()).strip("-")
+            p["studio"] = os.path.exists(os.path.join(ROOT, "docs", "img", "p", f'{p["slug"]}-s-480.webp'))
         if a.live:
             self.refresh()
         self.by_slug = {p["slug"]: p for p in self.products}
+        self.today = date.fromisoformat(a.today) if a.today else date.today()
+        camp = json.load(open(os.path.join(ROOT, "data", "campaign.json"), encoding="utf-8"))
+        self.weekly = [s for s in camp.get("weekly", []) if s in self.by_slug] or [self.products[0]["slug"]]
+        self.campaign = next((c for c in camp.get("campaigns", []) if c.get("enabled") and c.get("product") in self.by_slug
+                              and c["start"] <= self.today.isoformat() <= c["end"]), None)
 
     # ------------------------------------------------------------ data
     def refresh(self):
@@ -100,6 +114,9 @@ class Site:
                     print(f"  price changed {p['slug']}: {p['price']} -> {live}")
                 p["price"] = live
                 p["stock"] = bool(m.get("is_in_stock"))
+                # a "was" price only when the shop itself runs a sale on this watch
+                reg = int(m["prices"]["regular_price"]) / 10 ** m["prices"]["currency_minor_unit"]
+                p["was"] = reg if m.get("on_sale") and reg > live else None
             except Exception as e:  # keep catalogue values, say so
                 print(f"  live refresh failed for {p['slug']}: {e}")
 
@@ -160,7 +177,7 @@ class Site:
         links = [("men/", "კაცის საათები", "men"), ("women/", "ქალის საათები", "women"), ("shop/", "ყველა საათი", "shop"), ("guides/", "გზამკვლევი", "guides")]
         return f"""<body data-page="{{page}}"{{body_attrs}}>
 <a class="skip" href="#main">მთავარ შინაარსზე გადასვლა</a>
-<div class="announce">მიწოდება მთელ საქართველოში · 12-თვიანი გარანტია<span class="hide-s"> · კონსულტაცია: <a href="tel:{SITE['phone_intl']}">{SITE['phone']}</a></span></div>
+<div class="announce">{{announce}}<span class="hide-s"> · კონსულტაცია: <a href="tel:{SITE['phone_intl']}">{SITE['phone']}</a></span></div>
 <header class="header">
  <div class="wrap header-in">
   <button class="icon-btn menu-btn" id="menu-btn" aria-label="მენიუ" aria-expanded="false" aria-controls="drawer">{I['menu']}</button>
@@ -225,21 +242,25 @@ class Site:
 
     def page(self, path, title, desc, body, page="", current="", body_attrs="", **kw):
         h = self.head(title, desc, path, **kw)
-        hdr = self.header(current).replace("{page}", page).replace("{body_attrs}", body_attrs)
+        parts = (self.campaign["announce"] if self.campaign and self.campaign.get("announce") else "მიწოდება მთელ საქართველოში · 12-თვიანი გარანტია").split(" · ")
+        ann = E(parts[0]) + "".join(f'<span class="hide-s"> · {E(x)}</span>' for x in parts[1:])
+        hdr = self.header(current).replace("{page}", page).replace("{body_attrs}", body_attrs).replace("{announce}", ann)
         out = os.path.join(OUT, path, "index.html") if not path.endswith(".html") else os.path.join(OUT, path)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "w", encoding="utf-8") as f:
-            f.write(h + "\n" + hdr + body + self.footer())
+            f.write(h + "\n" + hdr + body + self.promo(page, path) + self.footer())
         self.pages.append(path)
 
     def card(self, p, eager=False):
         alt = f'{p["name"]} — {GENDER[p["gender"][0]]} საათი'
         load = 'fetchpriority="high"' if eager else 'loading="lazy"'
-        second = (f'<img class="alt" src="{self.img(p,1,480)}" alt="" loading="lazy" width="480" height="600">' if len(p["imgs"]) > 1 else "")
+        k0 = "s" if p["studio"] else 0
+        k1 = 0 if p["studio"] else (1 if len(p["imgs"]) > 1 else None)
+        second = (f'<img class="alt" src="{self.img(p,k1,480)}" alt="" loading="lazy" width="480" height="600">' if k1 is not None else "")
         meta = MOVE_SHORT[p["movement"]] + (f' · {STRAP_SHORT[p["strap"]]}' if p.get("strap") else "")
         return (f'<article class="card"><button class="wish" type="button" data-wish="{p["slug"]}" aria-pressed="false" aria-label="სურვილების სიაში დამატება">{I["heart"]}</button>'
-                f'<a class="card-media" href="{self.u("watch/" + p["slug"] + "/")}" tabindex="-1" aria-hidden="true">'
-                f'<img src="{self.img(p,0,480)}" srcset="{self.img(p,0,480)} 480w, {self.img(p,0,960)} 960w" sizes="(max-width:720px) 50vw, 25vw" alt="{E(alt)}" width="480" height="600" {load}>{second}</a>'
+                f'<a class="card-media{" studio" if p["studio"] else ""}" href="{self.u("watch/" + p["slug"] + "/")}" tabindex="-1" aria-hidden="true">'
+                f'<img src="{self.img(p,k0,480)}" srcset="{self.img(p,k0,480)} 480w, {self.img(p,k0,960)} 960w" sizes="(max-width:720px) 50vw, 25vw" alt="{E(alt)}" width="480" height="600" {load}>{second}</a>'
                 f'<div class="card-body"><span class="card-brand">{E(p["brand"])}</span>'
                 f'<a class="card-name" href="{self.u("watch/" + p["slug"] + "/")}">{E(p["model"])}</a>'
                 f'<span class="card-meta">{meta}</span><span class="price">{money(p["price"])}</span></div></article>')
@@ -247,8 +268,8 @@ class Site:
     def data_json(self):
         rows = []
         for p in self.products:
-            rows.append({k: p.get(k) for k in ("slug", "wc", "brand", "brandKey", "model", "gender", "movement", "strap", "price", "order")}
-                        | {"colour": p["colour_ka"], "search": " ".join(FEAT.get(f, "") for f in p["features"]), "card": self.card(p)})
+            rows.append({k: p.get(k) for k in ("slug", "wc", "brand", "brandKey", "model", "gender", "movement", "strap", "style", "price", "order")}
+                        | {"colour": p["colour_ka"], "search": " ".join(FEAT.get(f, "") for f in p["features"]) + " " + STYLE[p["style"]], "card": self.card(p)})
         return json.dumps(rows, ensure_ascii=False).replace("</", "<\\/")
 
     def org_ld(self):
@@ -266,22 +287,49 @@ class Site:
         return '<nav class="crumbs wrap" aria-label="ნავიგაციის ზოლი">' + '<span aria-hidden="true">/</span>'.join(parts) + "</nav>"
 
     # ------------------------------------------------------------ pages
+    def week_index(self, n):
+        """Same rule as app.js: weeks start on Monday, counted from 1970-01-05."""
+        return ((self.today.toordinal() - date(1970, 1, 5).toordinal()) // 7) % n
+
+    def wotw(self, p, hidden=False):
+        """One 'watch of the week' panel. Text = the catalogue's own story line + real specs only."""
+        k = "s" if p["studio"] else 0
+        facts = [("მექანიზმი", MOVE_SHORT[p["movement"]] + (f' · {p["calibre"]}' if p.get("calibre") else ""))]
+        if p.get("strap"):
+            facts.append(("სამაჯური", STRAP_SHORT[p["strap"]]))
+        facts.append(("ფერი", p["colour_ka"]))
+        dl = "".join(f"<div><dt>{a}</dt><dd>{E(b)}</dd></div>" for a, b in facts)
+        url = self.u("watch/" + p["slug"] + "/")
+        buy = (f'<a class="btn" href="{self.add_url(p)}" data-buy>კალათაში დამატება</a>' if p["stock"]
+               else f'<a class="btn" href="tel:{SITE["phone_intl"]}">დაგვიკავშირდი</a>')
+        return (f'<div class="wotw-in" data-wk="{p["slug"]}"{" hidden" if hidden else ""}>'
+                f'<a class="wotw-media{" studio" if p["studio"] else ""}" href="{url}" tabindex="-1" aria-hidden="true"><img src="{self.img(p,k,960)}" srcset="{self.img(p,k,480)} 480w, {self.img(p,k,960)} 960w" sizes="(max-width:720px) 100vw, 50vw" alt="" width="960" height="1200" loading="lazy"></a>'
+                f'<div class="wotw-copy"><p class="eyebrow">კვირის საათი</p><p class="wotw-brand">{E(p["brand"])}</p>'
+                f'<h2><a href="{url}">{E(p["model"])}</a></h2><p class="wotw-story">{E(p.get("story_ka", ""))}</p>'
+                f'<dl class="facts">{dl}</dl><p class="wotw-price">{money(p["price"])}</p>'
+                f'<div class="row">{buy}<a class="btn ghost" href="{url}">დეტალურად</a></div></div></div>')
+
     def home(self):
         self.at("")
         P = self.by_slug
-        hero = P["kademan-black-dual-time"]
         h_src, h_set = self.u("img/hero-960.webp"), f'{self.u("img/hero-640.webp")} 640w, {self.u("img/hero-960.webp")} 960w, {self.u("img/hero-1440.webp")} 1440w'
         featured = [P[s] for s in ("kademan-silver-clasic", "mini-focus-rose", "kademan-black-dual-time", "t-goer-automatic-mechanical-watch",
                                    "mini-focus-gold", "kademan-black-gold", "skmei-woman-watch", "kademan-gold-clasic")]
-        n_men = sum("men" in p["gender"] for p in self.products)
-        n_women = sum("women" in p["gender"] for p in self.products)
-        bands = []
-        for key, label in PRICE_BANDS:
-            lo, hi = key.split("-"); lo = float(lo or 0); hi = float(hi) if hi else 1e9
-            n = sum(lo <= p["price"] < hi for p in self.products)
-            if n:
-                bands.append(f'<a href="{self.u("shop/?pr=" + key)}"><b>{label}</b><span>{n} მოდელი</span></a>')
         tg = P["t-goer-automatic-mechanical-watch"]
+        # watch of the week: every candidate is in the page, app.js shows this week's one (no rebuild needed)
+        wi = self.week_index(len(self.weekly))
+        weekly = "".join(self.wotw(P[s], hidden=(i != wi)) for i, s in enumerate(self.weekly))
+        # lifestyle collections, each with its best photo
+        cover = {"classic": "kademan-silver-clasic", "sport": "kademan-black-dual-time", "dress": "mini-focus-rose", "mechanical": "t-goer-automatic-mechanical-watch"}
+        cols = []
+        for key, title, line in COLLECTIONS:
+            n = sum(p["style"] == key for p in self.products)
+            if not n:
+                continue
+            c = P[cover[key]]; k = "s" if c["studio"] else 0
+            cols.append(f'<a class="coll" href="{self.u("shop/?sy=" + key)}"><span class="coll-media{" studio" if c["studio"] else ""}"><img src="{self.img(c,k,480)}" alt="" width="480" height="600" loading="lazy"></span>'
+                        f'<span class="coll-t">{title}</span><span class="coll-l">{line}</span><span class="coll-n">{n} მოდელი</span></a>')
+        bands = "".join(f'<button type="button" class="pill" data-gf="pr" data-v="{k}" aria-pressed="false">{l}</button>' for k, l in PRICE_BANDS)
         body = f"""
 <section class="hero">
  <div class="wrap hero-in">
@@ -289,7 +337,7 @@ class Site:
    <p class="eyebrow">საათების მაღაზია · თბილისი</p>
    <h1>დრო შენი სტილის ნაწილია.</h1>
    <p>შეარჩიე საათი, რომელიც შენს ყოველდღიურობას მოერგება. რეალური ფოტოები, გამჭვირვალე ფასი და 12-თვიანი გარანტია.</p>
-   <a class="btn light" href="{self.u('shop/')}">კოლექციის ნახვა</a>
+   <div class="row"><a class="btn light" href="{self.u('shop/')}">კოლექციის ნახვა</a><a class="btn ghost-light" href="#gifts">საჩუქრის შერჩევა</a></div>
   </div>
   <div class="hero-media"><img src="{h_src}" srcset="{h_set}" sizes="(max-width:720px) 100vw, 50vw" alt="Kademan Dual Time — შავი კაცის საათი მეტალის სამაჯურით" width="960" height="1200" fetchpriority="high"></div>
  </div>
@@ -301,22 +349,33 @@ class Site:
   <li>{I['phone']}<div><b>პირადი კონსულტაცია</b><span><a href="tel:{SITE['phone_intl']}">{SITE['phone']}</a> — დაგეხმარებით არჩევაში</span></div></li>
  </ul>
 </section>
-<section class="section">
- <div class="wrap">
-  <div class="section-head"><div><p class="eyebrow">კოლექციები</p><h2>აირჩიე შენი საათი</h2></div></div>
-  <div class="tiles">
-   <a class="tile" href="{self.u('men/')}"><img src="{self.img(P['t-goer-automatic-mechanical-watch'],0,960)}" alt="კაცის საათები" width="960" height="1200" loading="lazy"><div class="tile-label"><h3>კაცის საათები</h3><span>{n_men} მოდელი →</span></div></a>
-   <a class="tile" href="{self.u('women/')}"><img src="{self.img(P['mini-focus-rose'],2,960)}" alt="ქალის საათები" width="960" height="1200" loading="lazy"><div class="tile-label"><h3>ქალის საათები</h3><span>{n_women} მოდელი →</span></div></a>
-  </div>
- </div>
-</section>
+<section class="section wotw" id="wotw" aria-label="კვირის საათი"><div class="wrap">{weekly}</div></section>
 <section class="section" style="padding-top:0">
  <div class="wrap">
   <div class="section-head"><div><p class="eyebrow">რჩეული</p><h2>ჩვენი არჩევანი</h2></div><a class="link-arrow" href="{self.u('shop/')}">ყველა საათი ({len(self.products)})</a></div>
   <div class="grid">{''.join(self.card(p) for p in featured)}</div>
  </div>
 </section>
-<section class="section" style="padding-top:0">
+<section class="section colls-sec">
+ <div class="wrap">
+  <div class="section-head"><div><p class="eyebrow">ხასიათი</p><h2>რა სტილის ხარ?</h2></div></div>
+  <div class="colls">{''.join(cols)}</div>
+ </div>
+</section>
+<section class="section gifts" id="gifts">
+ <div class="wrap gifts-in">
+  <div class="gifts-copy"><p class="eyebrow">საჩუქრის შერჩევა</p><h2>საჩუქარი, რომელიც ყოველდღე ახსოვთ.</h2>
+   <p>ორი კითხვა — და გაჩვენებთ საათებს, რომლებიც ზუსტად მოერგება. არ ხარ დარწმუნებული? დაგვირეკე, ერთად შევარჩევთ.</p></div>
+  <div class="gf" id="gift-finder">
+   <p class="gf-q">ვისთვის?</p>
+   <div class="pills"><button type="button" class="pill" data-gf="g" data-v="men" aria-pressed="false">მამაკაცისთვის</button><button type="button" class="pill" data-gf="g" data-v="women" aria-pressed="false">ქალბატონისთვის</button></div>
+   <p class="gf-q">ბიუჯეტი</p>
+   <div class="pills">{bands}</div>
+   <a class="btn light block" id="gf-go" href="{self.u('shop/')}">ნახე <span id="gf-n">{len(self.products)}</span> საათი</a>
+  </div>
+ </div>
+</section>
+<section class="section" style="padding-bottom:0">
  <div class="wrap">
   <div class="split dark">
    <div class="split-media"><img src="{self.img(tg,1,960)}" alt="T-GOER ავტომატური საათის მექანიზმი" width="960" height="1200" loading="lazy"></div>
@@ -324,19 +383,13 @@ class Site:
     <p class="eyebrow">მექანიზმი</p>
     <h2>კვარცი თუ ავტომატური?</h2>
     <p>კვარცის საათს ბატარეა ამუშავებს — ზუსტია და თითქმის არ საჭიროებს მოვლას. ავტომატურს ზამბარა და შენი მაჯის მოძრაობა ამუშავებს — მასში ცოცხალ მექანიზმს ატარებ.</p>
-    <p>მოკლედ აგიხსნით განსხვავებას, რომ არჩევანი გაგიადვილდეს.</p>
     <a class="btn light" href="{self.u('guides/quartz-vs-automatic/')}">წაიკითხე გზამკვლევი</a>
    </div>
   </div>
  </div>
 </section>
-<section class="section" style="padding-top:0">
- <div class="wrap">
-  <div class="section-head"><div><p class="eyebrow">ბიუჯეტი</p><h2>აირჩიე ფასის მიხედვით</h2></div></div>
-  <div class="budget">{''.join(bands)}</div>
- </div>
-</section>
-<section class="section" style="padding-top:0">
+{self.recent_section()}
+<section class="section">
  <div class="wrap">
   <div class="section-head"><div><p class="eyebrow">გზამკვლევი</p><h2>სანამ შეიძენ</h2></div><a class="link-arrow" href="{self.u('guides/')}">ყველა სტატია</a></div>
   <div class="guides">{self.guide_cards()}</div>
@@ -347,10 +400,42 @@ class Site:
  <div><h3>დაგვიკავშირდი</h3><p><a href="tel:{SITE['phone_intl']}">{SITE['phone']}</a><br><a href="tel:{SITE['phone2_intl']}">{SITE['phone2']}</a><br><a href="mailto:{SITE['email']}">{SITE['email']}</a></p></div>
  <div><h3>მისამართი</h3><p>{SITE['address']}<br><a href="{SITE['facebook']}" rel="noopener">Facebook — REALTIME</a></p></div>
 </div></section>
+<script type="application/json" id="products-data">{self.data_json()}</script>
 """
         self.page("", "REALTIME — საათების მაღაზია თბილისში | კაცის და ქალის საათები",
                   "კაცის და ქალის საათები Kademan, Mini Focus, T-GOER და Skmei — რეალური ფოტოები, ფასი ლარში, მიწოდება მთელ საქართველოში და 12-თვიანი გარანტია.",
                   body, page="home", ld=[self.org_ld()], preload=(h_src, h_set, "(max-width:720px) 100vw, 50vw"))
+
+    def recent_section(self):
+        """Filled by app.js from this device's 'recently viewed' list; stays hidden when empty."""
+        return ('<section class="section recent" id="recent" hidden><div class="wrap"><div class="section-head"><div><p class="eyebrow">შენი ისტორია</p>'
+                '<h2>ბოლოს ნანახი</h2></div><button type="button" class="link-arrow" id="recent-clear">გასუფთავება</button></div><div class="grid" id="recent-grid"></div></div></section>')
+
+    def promo(self, page, path):
+        """Campaign card: one real watch, real price, no countdown/fake scarcity. Shown by app.js."""
+        c = self.campaign
+        if not c or page not in c.get("pages", []):
+            return ""
+        p = self.by_slug[c["product"]]
+        if path == f"watch/{p['slug']}/":
+            return ""
+        k = c.get("image", 0)
+        k = "s" if p["studio"] and k == 0 else k
+        was = p.get("was") if c.get("sale_confirmed_by_owner") else None
+        price = (f'<s aria-label="ძველი ფასი">{money(was)}</s> ' if was else "") + f'<b>{money(p["price"])}</b>'
+        url = self.u(f"watch/{p['slug']}/")
+        return f"""<aside class="promo" id="promo" role="dialog" aria-modal="false" aria-labelledby="promo-h" data-id="{E(c['id'])}" data-delay="{int(c.get('delay_seconds', 5))}" data-every="{int(c.get('show_every_days', 7))}" hidden>
+ <button class="icon-btn promo-x" type="button" data-promo-close aria-label="დახურვა">{I['close']}</button>
+ <a class="promo-media{" studio" if p["studio"] else ""}" href="{url}" tabindex="-1" aria-hidden="true"><img src="{self.img(p,k,480)}" alt="" width="480" height="600" loading="lazy"></a>
+ <div class="promo-copy">
+  <p class="eyebrow">{E(c['eyebrow'])}</p>
+  <h2 id="promo-h">{E(c['headline'])}</h2>
+  <p class="promo-text">{E(c['text'])}</p>
+  <p class="promo-product"><span>{E(p['name'])}</span><span class="promo-price">{price}</span></p>
+  <div class="row"><a class="btn" href="{url}" data-promo-go>{E(c['cta'])}</a><button class="btn-text" type="button" data-promo-close>მოგვიანებით</button></div>
+ </div>
+</aside>
+"""
 
     def guide_cards(self):
         P = self.by_slug
@@ -368,6 +453,7 @@ class Site:
             ("სქესი", "".join(opt("g", g, GENDER[g] + " საათები") for g in ("men", "women"))),
             ("ბრენდი", "".join(opt("b", k, n) for k, n in brands)),
             ("მექანიზმი", "".join(opt("mv", m, MOVE_SHORT[m]) for m in ("quartz", "automatic") if counts(lambda p: p["movement"] == m))),
+            ("სტილი", "".join(opt("sy", k, v) for k, v in STYLE.items() if counts(lambda p: p["style"] == k))),
             ("სამაჯური", "".join(opt("st", s, STRAP_SHORT[s]) for s in ("leather", "metal"))),
             ("ფასი", "".join(opt("pr", k, l) for k, l in PRICE_BANDS)),
         ]
@@ -409,8 +495,9 @@ class Site:
     def product(self, p):
         self.at(f"watch/{p['slug']}/")
         n = len(p["imgs"])
-        imgs = [{"m": self.img(p, k, 960), "ms": f"{self.img(p,k,480)} 480w, {self.img(p,k,960)} 960w", "f": self.img(p, k, "full")} for k in range(n)]
-        thumbs = "".join(f'<button type="button" aria-label="ფოტო {k+1}" aria-current="{"true" if k == 0 else "false"}"><img src="{self.img(p,k,480)}" alt="" width="480" height="600" loading="lazy"></button>' for k in range(n))
+        keys = (["s"] if p["studio"] else []) + list(range(n))
+        imgs = [{"m": self.img(p, k, 960), "ms": f"{self.img(p,k,480)} 480w, {self.img(p,k,960)} 960w", "f": self.img(p, k, "full")} for k in keys]
+        thumbs = "".join(f'<button type="button" aria-label="ფოტო {i+1}" aria-current="{"true" if i == 0 else "false"}"><img src="{self.img(p,k,480)}" alt="" width="480" height="600" loading="lazy"></button>' for i, k in enumerate(keys))
         g = p["gender"]
         rows = [("მწარმოებელი", p["brand"]), ("მოდელი", p["model"]), ("სქესი", " / ".join(GENDER[x] for x in g)),
                 ("მექანიზმი", MOVE[p["movement"]] + (f' ({p["calibre"]})' if p.get("calibre") else ""))]
@@ -436,13 +523,15 @@ class Site:
 <div class="wrap pdp">
  <div class="gallery" id="gallery" data-images='{json.dumps(imgs)}'>
   <div class="thumbs">{thumbs}</div>
-  <button class="main-img" id="main-img" type="button" aria-label="ფოტოს გადიდება"><img src="{imgs[0]['m']}" srcset="{imgs[0]['ms']}" sizes="(max-width:720px) 100vw, 55vw" alt="{E(p['name'])}" width="960" height="1200" fetchpriority="high"><span class="zoom-hint">გადიდება</span></button>
+  <button class="main-img{" studio" if p["studio"] else ""}" id="main-img" type="button" aria-label="ფოტოს გადიდება"><img src="{imgs[0]['m']}" srcset="{imgs[0]['ms']}" sizes="(max-width:720px) 100vw, 55vw" alt="{E(p['name'])}" width="960" height="1200" fetchpriority="high"><span class="zoom-hint">გადიდება</span></button>
+  {'<p class="photo-note">პირველი ფოტო: საათი მაღაზიის ფოტოდან, ფონი შეცვლილია. დანარჩენი — მაღაზიის ორიგინალი ფოტოები.</p>' if p["studio"] else ""}
  </div>
  <div class="buy">
   <p class="eyebrow">{E(p['brand'])}</p>
   <h1>{E(p['name'])}</h1>
   {stock}
   <p class="price">{money(p['price'])}</p>
+  {f'<p class="pdp-story">{E(p["story_ka"])}</p>' if p.get("story_ka") else ""}
   <div class="buy-actions">{btn}<button class="wish" type="button" data-wish="{p['slug']}" aria-pressed="false" aria-label="სურვილების სიაში დამატება">{I['heart']}</button></div>
   <ul class="perks">
    <li>{I['truck']}<span>მიწოდება მთელ საქართველოში — ვადას და ფასს შეკვეთისას დაგიზუსტებთ</span></li>
@@ -463,7 +552,9 @@ class Site:
  <div class="section-head"><h2>შეიძლება მოგეწონოს</h2><a class="link-arrow" href="{self.u(cat[0])}">{cat[1]}</a></div>
  <div class="grid">{''.join(self.card(q) for q in rel)}</div>
 </div></section>
+{self.recent_section()}
 <div class="sticky-buy" id="sticky-buy" aria-hidden="true"><div><div style="font-size:.75rem;color:var(--muted)">{E(p['name'])}</div><div class="price">{money(p['price'])}</div></div><a class="btn" href="{self.add_url(p) if p['stock'] else 'tel:' + SITE['phone_intl']}" tabindex="-1">კალათაში</a></div>
+<script type="application/json" id="products-data">{self.data_json()}</script>
 <dialog class="lightbox" id="lightbox" aria-label="ფოტოები">
  <img src="" alt="{E(p['name'])}">
  <button class="icon-btn" type="button" data-lb-close aria-label="დახურვა">{I['close']}</button>
@@ -613,4 +704,5 @@ if __name__ == "__main__":
     ap.add_argument("--live", action="store_true", help="refresh price + stock from realtime.ge")
     ap.add_argument("--relative", action="store_true", help="relative links + index.html (claude.ai artifact preview)")
     ap.add_argument("--out", help="output folder (default docs/)")
+    ap.add_argument("--today", help="pretend date YYYY-MM-DD (to preview a campaign window)")
     Site(ap.parse_args()).build()

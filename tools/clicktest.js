@@ -1,5 +1,6 @@
 // R.G.FORGE | discord channel 1554904443055509504
-// Click test of the real features: filters, search, sort, wishlist, gallery, lightbox, menu, buy link.
+// Click test of the real features: filters, search, sort, wishlist, gallery, lightbox, menu, buy link,
+// gift finder, watch of the week, style filter, recently viewed, campaign card (0.0.2).
 const { chromium } = require("playwright-core"); const fs = require("fs");
 const base = process.argv[2]; let fails = 0;
 const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
@@ -8,6 +9,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
   const b = await chromium.launch({ executablePath: `${process.env.HOME}/.cache/ms-playwright/${exe}/chrome-linux/chrome` });
   for (const w of [1440, 390]) {
     const ctx = await b.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 500 });
+    // main flow: campaign card already seen (it is tested on its own below)
+    await ctx.addInitScript(() => { try { localStorage.setItem("rt_promo_newyear-2027", String(Date.now())); } catch (e) {} });
     const p = await ctx.newPage(); const errs = []; p.on("pageerror", e => errs.push(String(e)));
     const cards = () => p.locator("#grid .card").count();
     await p.goto(base + "shop/", { waitUntil: "networkidle" });
@@ -59,8 +62,38 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++
       await p.click("#search-btn"); await p.fill("#q-top", "mini focus"); await p.press("#q-top", "Enter");
       await p.waitForLoadState("networkidle"); ok(await cards() === 4, `${w} header search 'mini focus' -> 4`);
     }
+    // 0.0.2: style filter, gift finder, watch of the week, recently viewed
+    await p.goto(base + "shop/?sy=classic", { waitUntil: "networkidle" });
+    ok(await cards() === 4, `${w} style 'classic' -> 4 (got ${await cards()})`);
+    await p.goto(base + "watch/mini-focus-gold/", { waitUntil: "networkidle" });
+    await p.goto(base + "watch/t-goer-automatic-mechanical-watch/", { waitUntil: "networkidle" });
+    ok(await p.locator("#recent").isVisible() && await p.locator("#recent-grid .card").count() >= 1, `${w} product page shows recently viewed`);
+    await p.goto(base, { waitUntil: "networkidle" });
+    ok(await p.locator("#wotw .wotw-in:visible").count() === 1, `${w} exactly one watch of the week`);
+    const rc = await p.locator("#recent-grid .card").count();
+    ok(await p.locator("#recent").isVisible() && rc >= 2, `${w} home shows recently viewed (${rc})`);
+    await p.click("#recent-clear"); ok(!(await p.locator("#recent").isVisible()), `${w} recently viewed clears`);
+    await p.click('#gift-finder [data-v="women"]'); await p.click('#gift-finder [data-v="0-250"]');
+    ok((await p.textContent("#gf-n")) === "4", `${w} gift finder women + 250-მდე -> 4 (got ${await p.textContent("#gf-n")})`);
+    await p.click("#gf-go"); await p.waitForLoadState("networkidle");
+    ok(await cards() === 4, `${w} gift finder opens catalogue with the same 4`);
     ok(!errs.length, `${w} no script errors ${errs.join(" | ")}`);
     await ctx.close();
+    // campaign card: shows once after its delay, closes, stays away on reload, never on its own product page
+    const c2 = await b.newContext({ viewport: { width: w, height: 900 }, hasTouch: w < 500 });
+    const q = await c2.newPage();
+    await q.goto(base, { waitUntil: "networkidle" });
+    const delay = +(await q.getAttribute("#promo", "data-delay"));
+    await q.waitForTimeout(delay * 1000 + 900);
+    ok(await q.locator("#promo.in").isVisible(), `${w} campaign card appears after ${delay}s`);
+    const href = await q.getAttribute("#promo [data-promo-go]", "href");
+    await q.click("#promo .promo-x"); await q.waitForTimeout(400);
+    ok(!(await q.locator("#promo").isVisible()), `${w} campaign card closes`);
+    await q.reload({ waitUntil: "networkidle" }); await q.waitForTimeout(delay * 1000 + 900);
+    ok(!(await q.locator("#promo").isVisible()), `${w} campaign card stays closed after reload`);
+    await q.goto(new URL(href, q.url()).href, { waitUntil: "networkidle" });
+    ok(await q.locator("#promo").count() === 0, `${w} no campaign card on the campaign watch's own page`);
+    await c2.close();
   }
   await b.close(); console.log(fails ? `${fails} FAILED` : "ALL PASS"); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

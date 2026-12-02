@@ -36,6 +36,7 @@
     var id = b.getAttribute("data-wish"), w = wish(), i = w.indexOf(id);
     if (i > -1) { w.splice(i, 1); toast("წაიშალა სურვილების სიიდან"); } else { w.push(id); toast("დაემატა სურვილების სიაში"); }
     save(WK, w); paintWish();
+    if (i < 0) { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); }
     if (document.body.getAttribute("data-page") === "wishlist") renderWishlist();
   });
 
@@ -114,6 +115,7 @@
         if (s.b && s.b.indexOf(p.brandKey) < 0) return false;
         if (s.mv && s.mv.indexOf(p.movement) < 0) return false;
         if (s.st && s.st.indexOf(p.strap) < 0) return false;
+        if (s.sy && s.sy.indexOf(p.style) < 0) return false;
         if (s.pr && !inPrice(p, s.pr)) return false;
         return matchQ(p, q);
       });
@@ -136,6 +138,7 @@
           if (t.b && t.b.indexOf(p.brandKey) < 0) return false;
           if (t.mv && t.mv.indexOf(p.movement) < 0) return false;
           if (t.st && t.st.indexOf(p.strap) < 0) return false;
+          if (t.sy && t.sy.indexOf(p.style) < 0) return false;
           if (t.pr && !inPrice(p, t.pr)) return false;
           return matchQ(p, q);
         }).length;
@@ -222,8 +225,90 @@
     v = [s].concat(v.filter(function (x) { return x !== s; })).slice(0, 8); save("rt_viewed", v);
   }
 
+  /* ---------- small shared helpers ---------- */
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function products() { var d = $("#products-data"); try { return d ? JSON.parse(d.textContent) : []; } catch (e) { return []; } }
+
+  /* ---------- header shadow once the page scrolls ---------- */
+  var hdr = $(".header");
+  if (hdr) { var onS = function () { hdr.classList.toggle("scrolled", window.scrollY > 8); }; window.addEventListener("scroll", onS, { passive: true }); onS(); }
+
+  /* ---------- watch of the week: changes every Monday without a rebuild ---------- */
+  function initWeekly() {
+    var panels = $$("#wotw .wotw-in"); if (panels.length < 2) return;
+    var now = new Date();
+    var days = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(1970, 0, 5)) / 864e5);
+    var i = Math.floor(days / 7) % panels.length;
+    panels.forEach(function (p, k) { p.hidden = k !== i; });
+  }
+
+  /* ---------- gift finder (home) -> catalogue with the same filters ---------- */
+  function initGift() {
+    var gf = $("#gift-finder"); if (!gf) return;
+    var all = products(), go = $("#gf-go"), n = $("#gf-n"), base = go.getAttribute("href");
+    var sel = { g: "", pr: "" };
+    function inBand(p, r) { var a = r.split("-"), lo = +a[0] || 0, hi = a[1] ? +a[1] : Infinity; return p.price >= lo && p.price < hi; }
+    function upd() {
+      var c = all.filter(function (p) { return (!sel.g || p.gender.indexOf(sel.g) > -1) && (!sel.pr || inBand(p, sel.pr)); }).length;
+      n.textContent = c;
+      var q = []; if (sel.g) q.push("g=" + sel.g); if (sel.pr) q.push("pr=" + sel.pr);
+      go.setAttribute("href", base + (q.length ? "?" + q.join("&") : ""));
+    }
+    $$("[data-gf]", gf).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var k = b.getAttribute("data-gf"), v = b.getAttribute("data-v");
+        sel[k] = sel[k] === v ? "" : v;
+        $$('[data-gf="' + k + '"]', gf).forEach(function (o) { o.setAttribute("aria-pressed", o.getAttribute("data-v") === sel[k] ? "true" : "false"); });
+        upd();
+      });
+    });
+    upd();
+  }
+
+  /* ---------- recently viewed (this device only) ---------- */
+  function initRecent() {
+    var sec = $("#recent"); if (!sec) return;
+    var v = load("rt_viewed", []); if (!Array.isArray(v)) return;
+    var me = document.body.getAttribute("data-product");
+    var by = {};
+    products().forEach(function (p) { by[p.slug] = p; });
+    var list = v.filter(function (s) { return s !== me && by[s]; }).slice(0, 4);
+    if (!list.length) return;
+    $("#recent-grid").innerHTML = list.map(function (s) { return by[s].card; }).join("");
+    sec.hidden = false;
+    paintWish();
+    $("#recent-clear").addEventListener("click", function () { save("rt_viewed", me ? [me] : []); sec.hidden = true; });
+  }
+
+  /* ---------- campaign card: once per N days, after a short pause, never over an open menu ---------- */
+  function initPromo() {
+    var el = $("#promo"); if (!el) return;
+    var key = "rt_promo_" + el.getAttribute("data-id"), every = (+el.getAttribute("data-every") || 7) * 864e5;
+    var last = load(key, 0); if (last && Date.now() - last < every) return;
+    if (/[?&]nopromo/.test(location.search)) return;
+    function busy() { return (drawer && drawer.classList.contains("open")) || ($("#filters") && $("#filters").classList.contains("open")) || ($("#lightbox") && $("#lightbox").open); }
+    function esc(e) { if (e.key === "Escape") hide(); }
+    function hide() {
+      el.classList.remove("in"); el.classList.add("out");
+      setTimeout(function () { el.hidden = true; }, reduce ? 0 : 280);
+      document.removeEventListener("keydown", esc);
+    }
+    function show() {
+      if (busy()) { setTimeout(show, 4000); return; }
+      save(key, Date.now());
+      el.hidden = false; void el.offsetWidth; el.classList.add("in");
+      document.addEventListener("keydown", esc);
+    }
+    $$("[data-promo-close]", el).forEach(function (b) { b.addEventListener("click", hide); });
+    setTimeout(show, (+el.getAttribute("data-delay") || 5) * 1000);
+  }
+
   paintWish();
   initShop();
+  initWeekly();
+  initGift();
+  initRecent();
+  initPromo();
   if (document.body.getAttribute("data-page") === "wishlist") renderWishlist();
   initGallery();
   initSticky();
